@@ -851,14 +851,18 @@ const O={
 const opt=(k,id)=>(O[k]||[]).find(o=>o[0]===id);
 const wOf=(k,v)=>{const o=opt(k,v);return o?o[3]:null};
 const TESTS=[
+ {k:"ure",n:"Urease",m:"Urea agar base"},
  {k:"ind",n:"Indole",m:"SIM + Kovács, top ring"},
  {k:"mr",n:"Methyl red",m:"MR-VP broth, 48 h"},
- {k:"mot",n:"Motility",m:"SIM, 35–37 °C"},
- {k:"h2s_sim",n:"H₂S",m:"SIM"},
  {k:"cit",n:"Citrate",m:"Simmons slant"},
- {k:"ure",n:"Urease",m:"Urea agar base"}
+ {k:"mot",n:"Motility",m:"SIM, 35–37 °C"}
 ];
-const BLANK={ind:null,mr:null,mot:null,h2s_sim:null,cit:null,ure:null,tsi:null,gas:null,h2s_tsi:null,mca:null,emb:null,xld:null};
+const TEST_H2S={k:"h2s_sim",n:"H₂S",m:"SIM"};
+// single display order, used by the screen, the evidence table, the PDF and the JSON
+const DISP=["xld","xblk","mca","emb","ure","ind","mr","cit","mot","tsi","gas","h2s_tsi","h2s_sim"];
+const dord=k=>{const i=DISP.indexOf(k);return i<0?99:i};
+const inOrder=o=>o.slice().sort((a,b)=>dord(a.k)-dord(b.k));
+const BLANK={xld:null,mca:null,emb:null,ure:null,ind:null,mr:null,cit:null,mot:null,tsi:null,gas:null,h2s_tsi:null,h2s_sim:null};
 const PRE={
  eco:{ind:"p",mr:"p",mot:"p",h2s_sim:"n",cit:"n",ure:"n",tsi:"AA",gas:"b",h2s_tsi:"n",mca:"bile",emb:"sheen",xld:"y"},
  sal:{ind:"n",mr:"p",mot:"p",h2s_sim:"p",cit:"p",ure:"n",tsi:"KA",gas:"b",h2s_tsi:"b",mca:"nlf",emb:"nlf",xld:"rb"},
@@ -926,12 +930,14 @@ function tube(k){
 const sw=c=>c?`<span class="sw" style="background:${c}"></span>`:"";
 const seg=(k,list,cls="seg")=>`<div class="${cls}" role="group" aria-label="${k}">${list.map(([v,l,c])=>`<button type="button" data-k="${k}" data-v="${v}" aria-pressed="${String(S[k])===String(v)}">${sw(c)}<span>${l}</span></button>`).join("")}<button type="button" data-k="${k}" data-v="null" aria-pressed="${S[k]===null}"><span>Not done</span></button></div>`;
 function render(){
+ const tubeCard=t=>`<div class="tube">${tube(t.k)}<div class="tn">${t.n}</div><div class="tm">${t.m}</div>${seg(t.k,O[t.k],"chips sm")}</div>`;
  document.getElementById("plates").innerHTML=
+ `<div class="plate">${plate("xld")}<div class="pc"><div class="pn">XLD agar</div><div class="pm">Yellow = acid; red = no acid or lysine reversion; black = H\u2082S</div>${seg("xld",O.xld,"chips")}</div></div>`+
  `<div class="plate">${plate("mca")}<div class="pc"><div class="pn">MacConkey agar</div><div class="pm">Lactose fermenters pink to red; non-fermenters colourless</div>${seg("mca",O.mca,"chips")}</div></div>`+
- `<div class="plate">${plate("emb")}<div class="pc"><div class="pn">EMB agar</div><div class="pm">Lactose fermenters dark or sheen; non-fermenters colourless</div>${seg("emb",O.emb,"chips")}</div></div>`+
- `<div class="plate">${plate("xld")}<div class="pc"><div class="pn">XLD agar</div><div class="pm">Yellow = acid; red = no acid or lysine reversion; black = H₂S</div>${seg("xld",O.xld,"chips")}</div></div>`;
- document.getElementById("rack").innerHTML=TESTS.map(t=>`<div class="tube">${tube(t.k)}<div class="tn">${t.n}</div><div class="tm">${t.m}</div>${seg(t.k,O[t.k],"chips sm")}</div>`).join("")+
- `<div class="tube tsi"><div class="tsiwrap">${tube("tsi")}<div class="tsic"><div><div class="tn">TSIA slant / butt</div>${seg("tsi",O.tsi,"chips sm")}</div><div><div class="tn">Gas</div>${seg("gas",O.gas,"chips sm")}</div><div><div class="tn">H₂S</div>${seg("h2s_tsi",O.h2s_tsi,"chips sm")}</div></div></div></div>`;
+ `<div class="plate">${plate("emb")}<div class="pc"><div class="pn">EMB agar</div><div class="pm">Lactose fermenters dark or sheen; non-fermenters colourless</div>${seg("emb",O.emb,"chips")}</div></div>`;
+ document.getElementById("rack").innerHTML=TESTS.map(tubeCard).join("")+
+ `<div class="tube tsi"><div class="tsiwrap">${tube("tsi")}<div class="tsic"><div><div class="tn">TSIA slant / butt</div>${seg("tsi",O.tsi,"chips sm")}</div><div><div class="tn">Gas</div>${seg("gas",O.gas,"chips sm")}</div><div><div class="tn">H\u2082S</div>${seg("h2s_tsi",O.h2s_tsi,"chips sm")}</div></div></div></div>`+
+ tubeCard(TEST_H2S);
 }
 
 // ---------- engine ----------
@@ -1040,7 +1046,12 @@ function update(){
  if(S.emb==="fish"||S.mca==="muc")hint+=`<div class="hint">Large, convex, mucoid colonies that run together are typical of capsulated organisms such as Klebsiella and K. aerogenes (Levine, 1918, described them for "B. aerogenes"). Shown as a hint; scored as lactose-positive only.</div>`;
  if(S.mca==="bile")hint+=`<div class="hint">A pink haze of precipitated bile around colonies marks strong acid production, typical of E. coli. Scored as lactose-positive only.</div>`;
  if(S.mca==="pale")hint+=`<div class="hint">Pale pink colonies suggest weak or late lactose fermentation (e.g. Citrobacter, Serratia, S. sonnei after 48 h). Counted as weak evidence.</div>`;
- if(R.n<3){box.innerHTML=`<h2>Result</h2><p class="why">Enter at least three clear readings to get an identification.</p>${warn}`;tb.innerHTML=`<span class="why">Enter at least three readings</span>`;document.querySelector("#ev tbody").innerHTML="";document.getElementById("gen").innerHTML="";document.getElementById("evnote").textContent="";return}
+ if(R.n<3){box.innerHTML=`<h2>Result</h2><p class="why">Enter at least three clear readings to get an identification.</p>${warn}`;tb.innerHTML=`<span class="why">Enter at least three readings</span>`;document.querySelector("#ev tbody").innerHTML="";document.getElementById("gen").innerHTML="";document.getElementById("evnote").textContent="";
+  const eh=document.getElementById("evh");if(eh)eh.innerHTML="Evidence";
+  const cb=document.getElementById("checksband");if(cb){cb.hidden=true;document.getElementById("checks").innerHTML=""}
+  const so=document.getElementById("sensout");if(so)so.innerHTML="";
+  const sm=document.getElementById("sensmsg");if(sm)sm.textContent="";
+  return}
  const A=assess(R,RF,S),t=R.res[0],second=R.res[1],vc=VCLASS[A.vkey];
  const wline=A.wd?`<div class="hint" style="border-color:var(--blue)"><b>Outside the current list:</b> ${A.wd.replace(/^([^(]+)/,"<i>$1</i>")}. Widen the list above if the isolate may be an uncommon organism.</div>`:"";
  const reject=A.vkey==="none"?`<div class="warn"><b>No organism in the database fits these readings.</b> The best match explains them only ${mlfTxt(A.mlf)} as well as its own typical profile, below the ${MLF_REJECT} threshold, so at least three readings contradict every candidate. Treat the name below as a pointer, not an identification: check purity, re-read the tests, and consider an organism outside this database.</div>`:A.mlf<MLF_ATYPICAL?`<div class="warn"><b>Atypical profile.</b> Fit to the best match is ${mlfTxt(A.mlf)}, so some readings are unusual for it. Check purity and incubation.</div>`:"";
@@ -1060,7 +1071,7 @@ function evidence(R){
  const idx=sel??R.res[0].i,r=R.res.find(x=>x.i===idx),s=r.s;
  document.querySelectorAll(".sp[data-i]").forEach(b=>b.classList.toggle("on",Number(b.dataset.i)===idx));
  document.getElementById("evh").innerHTML=`Evidence for <i>${s.n}</i> (${fmt(r.P)}%)`;
- const rows=R.o.map(x=>{const q=expectPos(s,x.k)*100,pos=x.w[0]>x.w[1],eq=x.w[0]===x.w[1],weak=Math.abs(x.w[0]-x.w[1])<.9;const agree=pos?q:100-q;
+ const rows=inOrder(R.o).map(x=>{const q=expectPos(s,x.k)*100,pos=x.w[0]>x.w[1],eq=x.w[0]===x.w[1],weak=Math.abs(x.w[0]-x.w[1])<.9;const agree=pos?q:100-q;
   const eff=eq?`<span class="var">Not scored</span>`:(agree>=85?`<span class="ok">Supports</span>`:agree<=15?`<span class="no">Against</span>`:`<span class="var">Variable</span>`)+(weak&&!eq?" (weak reading)":"");
   return{x,agree,eq,html:`<tr><td data-l="Reading">${LAB[x.k]}</td><td data-l="Your result">${label(x)}</td><td class="n" data-l="Expected % positive">${Math.round(q)}%</td><td data-l="Effect">${eff}</td><td data-l="Basis">${INFERRED[x.k]?`<span class="var">Inferred</span> from ${INFERRED[x.k]}`:"Measured"}</td><td data-l="Evidence">${SRC[x.k]}</td></tr>`}});
  document.querySelector("#ev tbody").innerHTML=rows.map(z=>z.html).join("");
@@ -1069,12 +1080,30 @@ function evidence(R){
 }
 function report(){
  const R=lastR;if(!R||R.n<3)return"";const t=R.res[0];
- const lines=R.o.map(x=>`- ${LAB[x.k]}: ${label(x)} (expected ${Math.round(expectPos(t.s,x.k)*100)}% positive; ${SRC[x.k]})`);
+ const lines=inOrder(R.o).map(x=>`- ${LAB[x.k]}: ${label(x)} (expected ${Math.round(expectPos(t.s,x.k)*100)}% positive; ${SRC[x.k]})`);
  return `Enterobacterales ID report\nBest match: ${t.s.n} ${fmt(t.P)}% (${quality(t.P)[0]})\nRunners-up: ${R.res.slice(1,4).map(r=>`${r.s.n} ${fmt(r.P)}%`).join("; ")}\n\nReadings:\n${lines.join("\n")}\n\nMethod: probabilistic identification (Willcox et al., 1980) using percent-positive data from Farmer et al. (1985). For research and teaching; confirm with a validated system.`;
+}
+function hardReset(){
+ for(const k in S)delete S[k];          // drop anything not in BLANK
+ Object.assign(S,BLANK);                // every reading back to "not done"
+ sel=null;lastR=null;lastRF=null;       // cached results and the selected candidate
+ try{localStorage.removeItem("entero-id-v4")}catch(e){}
+ const c=document.getElementById("code");if(c)c.value="";
+ ["smsg","amsg","sensmsg","evnote"].forEach(id=>{const m=document.getElementById(id);if(m)m.textContent=""});
+ const so=document.getElementById("sensout");if(so)so.innerHTML="";
+ const eh=document.getElementById("evh");if(eh)eh.innerHTML="Evidence";
+ const et=document.querySelector("#ev tbody");if(et)et.innerHTML="";
+ const g=document.getElementById("gen");if(g)g.innerHTML="";
+ const cb=document.getElementById("checksband");if(cb){cb.hidden=true;document.getElementById("checks").innerHTML=""}
+ update();
+ const h=document.getElementById("plates");
+ if(h&&typeof h.scrollIntoView==="function"){try{h.scrollIntoView({block:"center",behavior:"smooth"})}catch(e){h.scrollIntoView()}}
+ const m=document.getElementById("smsg");
+ if(m)m.textContent="Cleared. No reading from the previous sample is carried over.";
 }
 document.addEventListener("click",async e=>{
  const b=e.target.closest("[data-k]");if(b){const v=b.dataset.v;S[b.dataset.k]=v==="null"?null:v;sel=null;update();return}
- const p=e.target.closest("[data-p]");if(p){Object.assign(S,BLANK,PRE[p.dataset.p]);sel=null;update();return}
+ const p=e.target.closest("[data-p]");if(p){if(p.dataset.p==="clr"){hardReset();return}Object.assign(S,BLANK,PRE[p.dataset.p]);sel=null;update();return}
  const s=e.target.closest(".sp[data-i]");if(s){sel=Number(s.dataset.i);evidence(lastR);return}
  if(e.target.id==="copy"){const btn=e.target;try{await navigator.clipboard.writeText(report());btn.textContent="Copied"}catch(err){btn.textContent="Copy failed"}setTimeout(()=>{btn.textContent="Copy report"},1600)}
 });
@@ -1250,7 +1279,7 @@ function summ(rec){
   genus:A.genus,genusPct:A.genusP==null?"":fmt(A.genusP)+"%",wd:A.wd,note:A.note,top:A.top,res:A.res,mlf:A.mlf,band:A.band,group:A.group,vkey:A.vkey,n:A.n};
 }
 function readingRows(rec,sp){
- return rec.R.o.map(x=>{const q=expectPos(sp,x.k)*100,pos=x.w[0]>x.w[1],eq=x.w[0]===x.w[1],a=pos?q:100-q;
+ return inOrder(rec.R.o).map(x=>{const q=expectPos(sp,x.k)*100,pos=x.w[0]>x.w[1],eq=x.w[0]===x.w[1],a=pos?q:100-q;
   return[pt(LAB[x.k]),pt(label(x)),Math.round(q)+"%",eq?"Not scored":a>=85?"Supports":a<=15?"Against":"Variable",basis(x.k),pt(SRC[x.k])]});
 }
 function renderChecks(R,st){
@@ -1471,7 +1500,7 @@ const codeVal=()=>document.getElementById("code").value.trim();
 let clearArm=false;
 document.addEventListener("click",e=>{
  const t=e.target;
- if(t.id==="save"){const code=codeVal()||("Sample "+(SAVED.length+1));SAVED.unshift({code,st:{...S},date:Date.now()});saveStore();renderSaved();document.getElementById("smsg").textContent="Saved as \u201c"+code+"\u201d.";return}
+ if(t.id==="save"){const code=codeVal()||("Sample "+(SAVED.length+1));SAVED.push({code,st:{...S},date:Date.now()});saveStore();renderSaved();document.getElementById("smsg").textContent="Saved as \u201c"+code+"\u201d.";return}
  if(t.id==="refsens"){const m=document.getElementById("sensmsg");m.textContent="Running 600 simulations\u2026";
   setTimeout(()=>{const r=refSensitivity({...S},200);const o2=document.getElementById("sensout");
    if(!r){m.textContent="";o2.innerHTML="";return}
