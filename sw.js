@@ -1,5 +1,5 @@
 // Offline cache for the Enterobacterales ID app. Only the app's own files are cached; no user data is ever stored.
-const CACHE="entero-id-v7";
+const CACHE="entero-id-v8";
 const FILES=["./","./index.html","./manifest.webmanifest","./icon-192.png","./icon-512.png","./apple-touch-icon.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==CACHE).map(x=>caches.delete(x)))));self.clients.claim()});
