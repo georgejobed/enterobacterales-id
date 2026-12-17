@@ -851,18 +851,18 @@ const O={
 const opt=(k,id)=>(O[k]||[]).find(o=>o[0]===id);
 const wOf=(k,v)=>{const o=opt(k,v);return o?o[3]:null};
 const TESTS=[
- {k:"ure",n:"Urease",m:"Urea agar base"},
  {k:"ind",n:"Indole",m:"SIM + Kovács, top ring"},
  {k:"mr",n:"Methyl red",m:"MR-VP broth, 48 h"},
  {k:"cit",n:"Citrate",m:"Simmons slant"},
  {k:"mot",n:"Motility",m:"SIM, 35–37 °C"}
 ];
 const TEST_H2S={k:"h2s_sim",n:"H₂S",m:"SIM"};
+const TEST_URE={k:"ure",n:"Urease",m:"Urea agar base"};
 // single display order, used by the screen, the evidence table, the PDF and the JSON
-const DISP=["xld","xblk","mca","emb","ure","ind","mr","cit","mot","tsi","gas","h2s_tsi","h2s_sim"];
+const DISP=["xld","xblk","mca","emb","ind","mr","cit","mot","tsi","gas","h2s_tsi","h2s_sim","ure"];
 const dord=k=>{const i=DISP.indexOf(k);return i<0?99:i};
 const inOrder=o=>o.slice().sort((a,b)=>dord(a.k)-dord(b.k));
-const BLANK={xld:null,mca:null,emb:null,ure:null,ind:null,mr:null,cit:null,mot:null,tsi:null,gas:null,h2s_tsi:null,h2s_sim:null};
+const BLANK={xld:null,mca:null,emb:null,ind:null,mr:null,cit:null,mot:null,tsi:null,gas:null,h2s_tsi:null,h2s_sim:null,ure:null};
 const PRE={
  eco:{ind:"p",mr:"p",mot:"p",h2s_sim:"n",cit:"n",ure:"n",tsi:"AA",gas:"b",h2s_tsi:"n",mca:"bile",emb:"sheen",xld:"y"},
  sal:{ind:"n",mr:"p",mot:"p",h2s_sim:"p",cit:"p",ure:"n",tsi:"KA",gas:"b",h2s_tsi:"b",mca:"nlf",emb:"nlf",xld:"rb"},
@@ -937,7 +937,7 @@ function render(){
  `<div class="plate">${plate("emb")}<div class="pc"><div class="pn">EMB agar</div><div class="pm">Lactose fermenters dark or sheen; non-fermenters colourless</div>${seg("emb",O.emb,"chips")}</div></div>`;
  document.getElementById("rack").innerHTML=TESTS.map(tubeCard).join("")+
  `<div class="tube tsi"><div class="tsiwrap">${tube("tsi")}<div class="tsic"><div><div class="tn">TSIA slant / butt</div>${seg("tsi",O.tsi,"chips sm")}</div><div><div class="tn">Gas</div>${seg("gas",O.gas,"chips sm")}</div><div><div class="tn">H\u2082S</div>${seg("h2s_tsi",O.h2s_tsi,"chips sm")}</div></div></div></div>`+
- tubeCard(TEST_H2S);
+ tubeCard(TEST_H2S)+tubeCard(TEST_URE);
 }
 
 // ---------- engine ----------
