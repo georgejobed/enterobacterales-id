@@ -988,7 +988,7 @@ function expectPos(s,k){
  return sugarLik(s,[{k,w:P}]);
 }
 const APP_VERSION="1.2026";
-const APP_BUILD="2026-12-29e";
+const APP_BUILD="2026-12-29f";
 const DB_VERSION="Farmer et al. (1985) Table 1, full transcription, checked 2026-12-09";
 const MLF_REJECT=1e-3;   // below this the profile fits no database taxon
 const MLF_ATYPICAL=1e-2; // below this the profile is unusual for the best match
@@ -1897,7 +1897,12 @@ function eidPack(items,src){
  return JSON.stringify({format:"enterobacterales-id-report",format_version:1,
   software_version:APP_VERSION,build:APP_BUILD,reference_database:DB_VERSION,
   created:new Date().toISOString(),scope:SCOPE,source:src||null,
-  samples:items.map(x=>({sample:String(x.code),readings:{...x.st}}))});
+  samples:items.map(x=>{
+   const st={...x.st},A=assess(compute(st),SCOPE==="all"?compute(st):compute(st,"all"),st);
+   return{sample:String(x.code),readings:st,
+    result:{name:A.name,score:A.score,genus:A.genus||"",genus_percent:A.genusP,
+     verdict:A.verdict,verdict_key:A.vkey,fit:A.mlf,readings_scored:A.n,
+     group:A.group.map(r=>({name:r.s.n,score:r.P})),outside:A.wd||""}}})});
 }
 const eidTag=items=>"\n"+EID_MARK+b64enc(eidPack(items))+"\n";
 const EID_SHEET="Data (do not edit)";
@@ -1939,35 +1944,41 @@ function tsiaWord(st){
  return p.length?p.join(", "):NOTDONE;
 }
 // Honest species / genus wording: never a bare name the verdict does not support.
-function callWords(st){
- const A=assess(compute(st),SCOPE==="all"?compute(st):compute(st,"all"),st);
- let sp,gen;
- if(A.vkey==="few")       {sp="Insufficient tests";gen="Insufficient tests"}
- else if(A.vkey==="rej")  {sp="No reliable match";gen="No reliable match"}
- else if(A.group.length>1){const g=A.group.map(r=>r.s.n);
-  sp=g.length<=3?g.join(" or "):"Not resolved ("+g.length+" organisms fit)";
-  gen=(A.genusP!=null&&A.genusP>=90&&A.genus)?A.genus:"Not resolved"}
- else                     {sp=A.name;gen=A.genus||"Not resolved"}
- return{species:sp,genus:gen,score:A.score,verdict:A.verdict,mlf:A.mlf,
-  genusPct:A.genusP,group:A.group.map(r=>r.s.n),n:A.n,wider:A.wd||""};
+// The identification the report already made is what gets written out: the name
+// it assigned, with the percentage it assigned. The verdict and the organisms it
+// could not separate travel alongside in the detail table, so the uncertainty is
+// still on the page without the name being withheld.
+const pcts=p=>p==null?"":" ("+fmt(p)+"%)";
+function callWords(st,stored){
+ let A=stored;
+ if(!A){const a=assess(compute(st),SCOPE==="all"?compute(st):compute(st,"all"),st);
+  A={name:a.name,score:a.score,genus:a.genus||"",genus_percent:a.genusP,verdict:a.verdict,
+   verdict_key:a.vkey,fit:a.mlf,group:a.group.map(r=>({name:r.s.n,score:r.P})),outside:a.wd||"",readings_scored:a.n}}
+ const named=!!A.genus;                       // false only when nothing was assigned
+ return{species:A.name+(named?pcts(A.score):""),
+  genus:named?A.genus+pcts(A.genus_percent):A.name,
+  score:A.score,verdict:A.verdict,mlf:A.fit,genusPct:A.genus_percent,
+  group:(A.group||[]).map(g=>g.name+pcts(g.score)),
+  n:A.readings_scored==null?"":A.readings_scored,outside:A.outside||""};
 }
 const REP_COLS=["Sample","Identified_Genus","Probable_Species","Appearance_on_XLD","Appearance_on_MCA",
  "Appearance_on_EMB","Indole_Test_SIM","MR_Test","Citrate_Test","Motility_Test_SIM","TSIA_Test",
  "H2S_Test_SIM","Urease_Test"];
 function repRow(item){
- const st=item.readings||item.st,c=callWords(st);
+ const st=item.readings||item.st,c=callWords(st,item.result);
  return[String(item.sample??item.code),c.genus,c.species,
   wordVal("xld",st.xld),wordVal("mca",st.mca),wordVal("emb",st.emb),
   wordVal("ind",st.ind),wordVal("mr",st.mr),wordVal("cit",st.cit),wordVal("mot",st.mot),
   tsiaWord(st),wordVal("h2s_sim",st.h2s_sim),wordVal("ure",st.ure)];
 }
 const DET_COLS=["Sample","Best match","Score (%)","Verdict","Fit to species","Genus likelihood (%)",
- "Cannot be separated from","Readings scored"];
+ "Cannot be separated from","Outside the current list","Readings scored"];
 function detRow(item){
- const st=item.readings||item.st,c=callWords(st);
+ const st=item.readings||item.st,c=callWords(st,item.result);
  return[String(item.sample??item.code),c.species,c.score==null?"":fmt(c.score),c.verdict,
   c.mlf==null?"":(c.mlf<0.01?c.mlf.toExponential(1):c.mlf.toFixed(3)),
-  c.genusPct==null?"":fmt(c.genusPct),c.group.length>1?c.group.join("; "):"Separated",String(c.n)];
+  c.genusPct==null?"":fmt(c.genusPct),c.group.length>1?c.group.join("; "):"Separated",
+  c.outside||"\u2014",String(c.n)];
 }
 
 // ---------- recovering an older report from its printed text ----------
@@ -1977,6 +1988,7 @@ function detRow(item){
 const nrmL=s=>String(s).replace(/\u2082/g,"2").replace(/[\u2212\u2013\u2014]/g,"-")
  .replace(/\s+/g," ").trim().toLowerCase();
 const LABKEY=(()=>{const m={};for(const k in LAB)m[nrmL(LAB[k])]=k;return m})();
+const SPNAMES=new Set(SP.map(x=>x.n));
 const RESMAP=(()=>{const m={};for(const k in O){m[k]={};for(const o of O[k])m[k][nrmL(o[1])]=o[0]}return m})();
 const PDFESC={n:"\n",r:"\r",t:"\t",b:"\b",f:"\f","(":"(",")":")","\\":"\\"};
 const pdfUnesc=s=>s.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g,(_,c)=>
@@ -2021,7 +2033,33 @@ function recoverFromPdfText(latin1){
    const v=(RESMAP[k]||{})[nrmL(r.res.join(" "))];
    if(v!=null){st[k]=v;seen.push(k)}
   }
-  if(seen.length)out.push({sample:code,readings:st});
+  if(!seen.length)continue;
+  // take the identification from what the report printed, not from a fresh run
+  const lines=[];{const by=new Map();
+   for(const t of toks){const y=Math.round(t.y*10)/10;if(!by.has(y))by.set(y,[]);by.get(y).push(t)}
+   for(const[y,a]of by)lines.push({y,t:a.sort((p,q)=>p.x-q.x).map(p=>p.t).join(" ").trim()});
+   lines.sort((a,b)=>b.y-a.y)}
+  const line=re=>{for(const l of lines){const m=re.exec(l.t);if(m)return m}return null};
+  const gm=line(/Genus-level likelihood:\s*(.+?)\s+([\d.]+)%/);
+  const fm=line(/modal likelihood fraction\)?:?\s*([\d.]+(?:e[-+]?\d+)?)/i);
+  const om=line(/Outside the current list:\s*(.+?)\.?$/);
+  const vm=line(/(Strong phenotypic support|Moderate phenotypic support|Ambiguous: several organisms fit|Poor match to all reference organisms|Insufficient evidence|Not Enterobacterales)/);
+  let best=null;                                  // the ranking list the report prints
+  for(const l of lines){
+   const m=/^(.+?)\s+<?([\d.]+)%$/.exec(l.t);
+   if(m&&SPNAMES.has(m[1].trim())&&(!best||l.y>best.y)){best={y:l.y,name:m[1].trim(),score:+m[2]}}
+  }
+  let result=null;
+  if(best){
+   const A=assess(compute(st),compute(st,"all"),st);   // only for what the page does not print
+   result={name:best.name,score:best.score,
+    genus:gm?gm[1]:(A.genus||""),genus_percent:gm?+gm[2]:A.genusP,
+    verdict:vm?vm[1]:A.verdict,verdict_key:A.vkey,
+    fit:fm?+fm[1]:A.mlf,
+    readings_scored:A.n,group:A.group.map(r=>({name:r.s.n,score:r.P})),
+    outside:om?om[1]:""};
+  }
+  out.push(result?{sample:code,readings:st,result}:{sample:code,readings:st});
  }
  return out;
 }
