@@ -1113,8 +1113,7 @@ function hardReset(){
  const g=document.getElementById("gen");if(g)g.innerHTML="";
  const cb=document.getElementById("checksband");if(cb){cb.hidden=true;document.getElementById("checks").innerHTML=""}
  update();
- const h=document.getElementById("plates");
- if(h&&typeof h.scrollIntoView==="function"){try{h.scrollIntoView({block:"center",behavior:"smooth"})}catch(e){h.scrollIntoView()}}
+ scrollTo_(document.getElementById("plates"));
  const m=document.getElementById("smsg");
  if(m)m.textContent="Cleared. No reading from the previous sample is carried over.";
 }
@@ -1532,7 +1531,7 @@ document.addEventListener("click",e=>{
  if(t.id==="refcsv"){deliver(refCsv(),"entero-reference-matrix-v"+APP_VERSION+".csv",document.getElementById("rmsg"));return}
  if(t.id==="json1"){const code=codeVal()||"sample";deliver(resultJson(code,{...S}),"Enterobacterales-"+safeName(code)+".json",document.getElementById("smsg"));return}
  if(t.id==="pdf1"){const code=codeVal()||"sample";doPdf(()=>pdfSingle(mkRec(code,{...S})),"Enterobacterales-"+safeName(code)+".pdf","smsg",[{code,st:{...S}}]);return}
- const L=t.closest("[data-load]");if(L){const e2=SAVED[+L.dataset.load];Object.assign(S,BLANK,e2.st);document.getElementById("code").value=e2.code;sel=null;update();document.getElementById("code").scrollIntoView({block:"center"});return}
+ const L=t.closest("[data-load]");if(L){const e2=SAVED[+L.dataset.load];Object.assign(S,BLANK,e2.st);document.getElementById("code").value=e2.code;sel=null;update();scrollTo_(document.getElementById("code"),{block:"center"});return}
  const P=t.closest("[data-pdf]");if(P){const e2=SAVED[+P.dataset.pdf];doPdf(()=>pdfSingle(mkRec(e2.code,e2.st)),"Enterobacterales-"+safeName(e2.code)+".pdf","amsg",[{code:e2.code,st:e2.st}]);return}
  const Dl=t.closest("[data-del]");if(Dl){SAVED.splice(+Dl.dataset.del,1);saveStore();renderSaved();return}
  if(t.id==="pdfall"){if(!SAVED.length)return;doPdf(()=>pdfAll(SAVED.map(x=>mkRec(x.code,x.st)),"Saved samples"),"Enterobacterales-report.pdf","amsg",SAVED.map(x=>({code:x.code,st:x.st})));return}
@@ -1755,7 +1754,14 @@ async function patchXlsx(){
  const doc=P.parseFromString(await zip.file(path).async("string"),"application/xml");
  const sd=doc.getElementsByTagNameNS(NSS,"sheetData")[0];
  const{writes,base,hr,OH}=plan();
- const rowEl=r=>{const rows=[...sd.getElementsByTagNameNS(NSS,"row")];let e=rows.find(x=>+x.getAttribute("r")===r+1);if(e)return e;e=doc.createElementNS(NSS,"row");e.setAttribute("r",r+1);const nx=rows.find(x=>+x.getAttribute("r")>r+1);sd.insertBefore(e,nx||null);return e};
+ // index the rows once; re-scanning the sheet for every cell made this quadratic
+ const rowIdx=new Map();let maxRow=0;
+ for(const e of [...sd.getElementsByTagNameNS(NSS,"row")]){const k=+e.getAttribute("r");rowIdx.set(k,e);if(k>maxRow)maxRow=k}
+ const rowEl=r=>{const key=r+1;let e=rowIdx.get(key);if(e)return e;
+  e=doc.createElementNS(NSS,"row");e.setAttribute("r",key);
+  let nx=null;
+  if(key<maxRow){let best=Infinity;for(const[k,v]of rowIdx)if(k>key&&k<best){best=k;nx=v}}
+  sd.insertBefore(e,nx||null);rowIdx.set(key,e);if(key>maxRow)maxRow=key;return e};
  const cellRef=e=>{const a=e.getAttribute("r");return a?colN(a.replace(/\d+/g,"")):-1};
  let hdrStyle=null;{const lc=B.labels.reduce((a,l,c)=>l?c:a,-1)+B.off.c;for(const hr0 of B.hdrRows){const cs=[...rowEl(hr0+B.off.r).getElementsByTagNameNS(NSS,"c")];const ce=cs.find(c=>cellRef(c)===lc)||cs.filter(c=>cellRef(c)<base&&c.getAttribute("s")).pop();if(ce&&ce.getAttribute("s")&&ce.getAttribute("s")!=="0"){hdrStyle=ce.getAttribute("s");break}}}
  for(const w of writes){const re=rowEl(w.r);const cs=[...re.getElementsByTagNameNS(NSS,"c")];const ref=colL(w.c)+(w.r+1);
@@ -1771,7 +1777,7 @@ async function patchXlsx(){
   if(!mc){mc=doc.createElementNS(NSS,"mergeCells");const after=["phoneticPr","conditionalFormatting","dataValidations","hyperlinks","printOptions","pageMargins","pageSetup","headerFooter","rowBreaks","colBreaks","customProperties","cellWatches","ignoredErrors","smartTags","drawing","legacyDrawing","legacyDrawingHF","picture","oleObjects","controls","webPublishItems","tableParts","extLst"];const nx=[...doc.documentElement.children].find(e=>after.includes(e.localName));doc.documentElement.insertBefore(mc,nx||null)}
   OH.forEach((h,i)=>{const m=doc.createElementNS(NSS,"mergeCell");m.setAttribute("ref",colL(base+i)+top+":"+colL(base+i)+bot);mc.appendChild(m)});mc.setAttribute("count",mc.getElementsByTagNameNS(NSS,"mergeCell").length)}
  const dim=doc.getElementsByTagNameNS(NSS,"dimension")[0];
- if(dim){const ref=dim.getAttribute("ref")||"A1";const[a,b]=ref.split(":");const end=b||a;const endC=Math.max(colN(end.replace(/\d+/g,"")),base+OH.length-1);const endR=Math.max(+end.replace(/\D+/g,"")||1,...writes.map(w=>w.r+1));dim.setAttribute("ref",(b?a:"A1")+":"+colL(endC)+endR)}
+ if(dim){const ref=dim.getAttribute("ref")||"A1";const[a,b]=ref.split(":");const end=b||a;const endC=Math.max(colN(end.replace(/\d+/g,"")),base+OH.length-1);let endR=+end.replace(/\D+/g,"")||1;for(const w of writes)if(w.r+1>endR)endR=w.r+1;dim.setAttribute("ref",(b?a:"A1")+":"+colL(endC)+endR)}
  let cols=doc.getElementsByTagNameNS(NSS,"cols")[0];if(!cols){cols=doc.createElementNS(NSS,"cols");sd.parentNode.insertBefore(cols,sd)}
  const widths=[34,12,32,22,24,44,36,30,44,44,12,40,34,46];widths.slice(0,OH.length).forEach((wd,i)=>{const c=doc.createElementNS(NSS,"col");c.setAttribute("min",base+i+1);c.setAttribute("max",base+i+1);c.setAttribute("width",wd);c.setAttribute("customWidth","1");cols.appendChild(c)});
  zip.file(path,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'+X.serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/,""));
@@ -1789,8 +1795,7 @@ function otherOut(){
  for(const w of writes)XLSX.utils.sheet_add_aoa(ws,[[w.v]],{origin:{r:w.r,c:w.c}});
  if(!B.wb.SheetNames.some(n=>/^data \(do not edit\)$/i.test(n)))
   XLSX.utils.book_append_sheet(B.wb,XLSX.utils.aoa_to_sheet(
-   [["Machine-readable record \u2014 do not edit. Lets this page rebuild the report exactly."],
-    [b64enc(eidPack(B.rows.filter(x=>!x.skip).map(x=>({code:x.name,st:x.st})),B.name))]]),"Data (do not edit)");
+   eidSheetRows(B.rows.filter(x=>!x.skip).map(x=>({code:x.name,st:x.st})),B.name)),EID_SHEET);
  return new Blob([XLSX.write(B.wb,{type:"array",bookType:"xlsx"})]);
 }
 async function loadFile(f){
@@ -1804,11 +1809,12 @@ function drawBatch(){
  const el=document.getElementById("bwork");
  if(!B.wb){el.innerHTML="";return}
  const ext=B.name.split(".").pop().toLowerCase();
+ const bigNote=B.rows.length>5000?`<div class="warn"><b>${B.rows.length.toLocaleString()} rows.</b> Everything runs inside this page, so a sheet this large can take a while and may run out of memory on a phone or an older computer. Tested comfortable up to about 5,000 rows. If it stalls, split the sheet into parts and identify them one at a time.</div>`:"";
  const fmtNote=ext==="xlsx"||ext==="xlsm"?"Your workbook is kept exactly as it is (formatting, formulas, other sheets). The results are added as new columns to the right.":ext==="csv"?"The result is a CSV with the new columns added.":"This format is converted to .xlsx; values are kept but some formatting may be lost. Save as .xlsx first to keep everything.";
  const samples=B.rows.filter(x=>!x.skip);
  const ex=c=>samples.slice(0,3).map(x=>B.grid[x.r][c]).filter(v=>String(v).trim()!=="").map(esc).join(" · ");
  const issues=samples.reduce((a,x)=>a+x.bad.length,0);
- el.innerHTML=`<div class="bhead"><div><h3>${esc(B.name)}</h3><p class="small">${samples.length} isolates found on sheet “${esc(B.wb.SheetNames[B.sheet])}”, header in row ${B.hdrRows.map(r=>r+B.off.r+1).join("–")}. ${fmtNote}</p></div>
+ el.innerHTML=bigNote+`<div class="bhead"><div><h3>${esc(B.name)}</h3><p class="small">${samples.length} isolates found on sheet “${esc(B.wb.SheetNames[B.sheet])}”, header in row ${B.hdrRows.map(r=>r+B.off.r+1).join("–")}. ${fmtNote}</p></div>
  ${B.wb.SheetNames.length>1?`<label class="small">Sheet <select id="bsheet">${B.wb.SheetNames.map((n,i)=>`<option value="${i}" ${i===B.sheet?"selected":""}>${esc(n)}</option>`).join("")}</select></label>`:""}</div>
  <h3 style="margin-top:14px">1. Check how each column is read</h3>
  <div class="scroll"><table class="stack"><thead><tr><th>Your column</th><th>Example values</th><th>Read as</th></tr></thead><tbody>
@@ -1851,7 +1857,9 @@ async function download(){
 }
 document.addEventListener("change",e=>{
  if(e.target.id==="scope"){SCOPE=e.target.value;try{localStorage.setItem("entero-scope",SCOPE)}catch(err){}sel=null;update();renderSaved();if(B.wb){parseRows();drawBatch()}return}
- if(e.target.id==="bfile"&&e.target.files[0]){loadFile(e.target.files[0]).catch(err=>{document.getElementById("bwork").innerHTML=`<div class="warn">Could not read this file: ${esc(err.message)}</div>`});e.target.value=""}
+ if(e.target.id==="bfile"&&e.target.files[0]){const f=e.target.files[0];e.target.value="";
+  if(toRebuild(f))return;
+  loadFile(f).catch(err=>{document.getElementById("bwork").innerHTML=`<div class="warn">Could not read this file: ${esc(err.message)}</div>`})}
  if(e.target.classList.contains("bmap")){B.map[+e.target.dataset.col]=e.target.value;parseRows();drawBatch()}
  if(e.target.id==="bsheet"){B.sheet=+e.target.value;analyse();drawBatch()}
  if(e.target.id==="bfill"){B.fillId=e.target.checked}
@@ -1863,7 +1871,9 @@ document.addEventListener("click",e=>{
 {const dz=document.getElementById("drop");
  dz.addEventListener("dragover",e=>{e.preventDefault();dz.classList.add("over")});
  dz.addEventListener("dragleave",()=>dz.classList.remove("over"));
- dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("over");const f=e.dataTransfer.files[0];if(f)loadFile(f).catch(err=>{document.getElementById("bwork").innerHTML=`<div class="warn">Could not read this file: ${esc(err.message)}</div>`})});}
+ dz.addEventListener("drop",e=>{e.preventDefault();dz.classList.remove("over");const f=e.dataTransfer.files[0];
+  if(!f||toRebuild(f))return;
+  loadFile(f).catch(err=>{document.getElementById("bwork").innerHTML=`<div class="warn">Could not read this file: ${esc(err.message)}</div>`})});}
 // Test hooks: let an external checker drive the same engine the page uses.
 window.EnteroBatch={loadFile,B,patchXlsx,csvOut,rowOut,tsiParse,plateParse,binary,compute,assess,resultJson,refCsv,SP,BLANK,setScope:v=>{SCOPE=v},getScope:()=>SCOPE};
 
@@ -1873,7 +1883,11 @@ window.EnteroBatch={loadFile,B,patchXlsx,csvOut,rowOut,tsiParse,plateParse,binar
 // as Excel, Word or PDF with every result written in words.
 // ============================================================
 const EID_MARK="%EID1:";
-const b64enc=s=>btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+function scrollTo_(el,opts){if(!el||typeof el.scrollIntoView!=="function")return;
+ try{el.scrollIntoView(opts||{block:"center",behavior:"smooth"})}catch(e){try{el.scrollIntoView()}catch(e2){}}}
+function b64enc(s){const u=new TextEncoder().encode(s);let out="";
+ for(let i=0;i<u.length;i+=0x8000)out+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));
+ return btoa(out)}
 const b64dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt(0)));
 
 // Exact machine-readable record carried inside every report.
@@ -1884,6 +1898,20 @@ function eidPack(items,src){
   samples:items.map(x=>({sample:String(x.code),readings:{...x.st}}))});
 }
 const eidTag=items=>"\n"+EID_MARK+b64enc(eidPack(items))+"\n";
+const EID_SHEET="Data (do not edit)";
+const EID_NOTE="Machine-readable record \u2014 do not edit. Lets this page rebuild the report exactly.";
+function eidSheetRows(items,src){            // one chunk per row: Excel caps a cell at 32767 chars
+ const b=b64enc(eidPack(items,src)),rows=[[EID_NOTE]];
+ for(let i=0;i<b.length;i+=30000)rows.push([b.slice(i,i+30000)]);
+ return rows;
+}
+function eidFromSheet(ws){                   // join the chunks back together
+ if(!ws||!ws["!ref"])return null;
+ const end=+(ws["!ref"].split(":")[1]||"A1").replace(/\D+/g,"")||1;
+ let b="";for(let r=2;r<=end;r++){const c=ws["A"+r];if(c&&c.v)b+=String(c.v)}
+ if(!b)return null;
+ try{return JSON.parse(b64dec(b))}catch(e){return null}
+}
 
 // ---------- results written out as words ----------
 const WORD_PLATE={
@@ -1941,7 +1969,7 @@ function detRow(item){
 }
 
 // ---------- readers: find the embedded record in any report ----------
-const u8str=u8=>{let s="";for(let i=0;i<u8.length;i++)s+=String.fromCharCode(u8[i]);return s};
+const u8str=u8=>{let s="";for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return s};
 function fromTagged(text){
  const i=text.lastIndexOf(EID_MARK);if(i<0)return null;
  let j=i+EID_MARK.length,e=j;
@@ -1951,6 +1979,8 @@ function fromTagged(text){
 async function readReport(f){
  const buf=new Uint8Array(await f.arrayBuffer());
  const name=f.name||"report",ext=(name.split(".").pop()||"").toLowerCase();
+ if(["xls","csv","ods"].includes(ext))
+  throw new Error("That is a results sheet, not a report. Use \u201cIdentify a whole Excel sheet\u201d above to identify it first.");
  if(ext==="json"){
   const o=JSON.parse(new TextDecoder().decode(buf));
   if(o&&o.format==="enterobacterales-id-report")return o;
@@ -1958,7 +1988,11 @@ async function readReport(f){
   throw new Error("That JSON file is not a report from this page.");
  }
  if(buf[0]===0x25&&buf[1]===0x50){ // %P -> PDF
-  const got=fromTagged(u8str(buf));
+  // the record sits at the very end, so read the tail only: a large report
+  // never has to be held in memory twice
+  const TAIL=4*1048576;
+  let got=fromTagged(u8str(buf.length>TAIL?buf.subarray(buf.length-TAIL):buf));
+  if(!got&&buf.length>TAIL)got=fromTagged(u8str(buf));
   if(got)return got;
   throw new Error("This PDF carries no data record. PDFs downloaded before version "+APP_VERSION+" cannot be read back \u2014 download the report again from this version.");
  }
@@ -1969,7 +2003,7 @@ async function readReport(f){
   if(typeof XLSX!=="undefined"){
    const wb=XLSX.read(buf,{type:"array"});
    const sh=wb.SheetNames.find(n=>/^data \(do not edit\)$/i.test(n));
-   if(sh){const cell=wb.Sheets[sh].A2;if(cell&&cell.v)return JSON.parse(b64dec(String(cell.v)))}
+   if(sh){const got=eidFromSheet(wb.Sheets[sh]);if(got)return got}
   }
   throw new Error("This file carries no data record. Re-download the report from version "+APP_VERSION+".");
  }
@@ -2000,8 +2034,7 @@ function repXlsx(pack){
   ["Not for clinical diagnosis. Biochemical identification is presumptive; confirm by sequencing or serology."]];
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(note),"About");
  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(
-  [["Machine-readable record \u2014 do not edit. Lets this page rebuild the report exactly."],
-   [b64enc(eidPack(items.map(x=>({code:x.sample,st:x.readings})),pack.source))]]),"Data (do not edit)");
+  eidSheetRows(items.map(x=>({code:x.sample,st:x.readings})),pack.source)),EID_SHEET);
  return new Blob([XLSX.write(wb,{bookType:"xlsx",type:"array"})],
   {type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
 }
@@ -2094,6 +2127,18 @@ function repPdf(pack){
   {type:"application/pdf"});
 }
 
+// A report dropped on the spreadsheet box goes to the rebuild box instead of
+// being force-parsed as a spreadsheet.
+function toRebuild(f){
+ const ext=(f.name.split(".").pop()||"").toLowerCase();
+ if(!["pdf","json","docx"].includes(ext))return false;
+ const bw=document.getElementById("bwork");
+ if(bw)bw.innerHTML=`<div class="warn">That is a report, not a results sheet, so it has been sent to <b>Turn a saved report into Excel, Word or PDF</b> below.</div>`;
+ rbLoad(f);
+ scrollTo_(document.getElementById("rebuild"),{block:"start",behavior:"smooth"});
+ return true;
+}
+
 // ---------- the band ----------
 const RB={pack:null,src:""};
 function rbRender(){
@@ -2120,7 +2165,7 @@ async function rbLoad(f){
   if(!pack.samples||!pack.samples.length)throw new Error("The file holds no samples.");
   RB.pack=pack;RB.src=f.name;if(!pack.source)pack.source=f.name;
   msg.textContent="";rbRender();
-  document.getElementById("rbwork").scrollIntoView({block:"nearest",behavior:"smooth"});
+  scrollTo_(document.getElementById("rbwork"),{block:"nearest",behavior:"smooth"});
  }catch(e){RB.pack=null;rbRender();msg.textContent=e.message||String(e)}
 }
 document.addEventListener("change",e=>{if(e.target.id==="rbfile"&&e.target.files[0])rbLoad(e.target.files[0])});
