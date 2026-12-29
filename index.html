@@ -988,6 +988,7 @@ function expectPos(s,k){
  return sugarLik(s,[{k,w:P}]);
 }
 const APP_VERSION="1.2026";
+const APP_BUILD="2026-12-29e";
 const DB_VERSION="Farmer et al. (1985) Table 1, full transcription, checked 2026-12-09";
 const MLF_REJECT=1e-3;   // below this the profile fits no database taxon
 const MLF_ATYPICAL=1e-2; // below this the profile is unusual for the best match
@@ -1546,7 +1547,8 @@ if(typeof ResizeObserver==="function"){const bgEl=document.getElementById("bg");
   if(bgEl.dataset.mode!==want)heroBg()},180)});
  ro2.observe(bgEl);}
 document.getElementById("kver").textContent="v"+APP_VERSION;
-document.getElementById("verline").textContent="Software version "+APP_VERSION+" \u00b7 reference database: "+DB_VERSION+" \u00b7 score thresholds are conventional and have not been calibrated against validation data \u00b7 rejection threshold: modal likelihood fraction < "+MLF_REJECT+".";
+document.getElementById("kver").title="build "+APP_BUILD;
+document.getElementById("verline").textContent="Software version "+APP_VERSION+" (build "+APP_BUILD+")"+" \u00b7 reference database: "+DB_VERSION+" \u00b7 score thresholds are conventional and have not been calibrated against validation data \u00b7 rejection threshold: modal likelihood fraction < "+MLF_REJECT+".";
 document.getElementById("scope").value=SCOPE;
 update();renderSaved();
 // ================= Excel batch identification (runs only in this browser) =================
@@ -1893,7 +1895,7 @@ const b64dec=b=>new TextDecoder().decode(Uint8Array.from(atob(b),c=>c.charCodeAt
 // Exact machine-readable record carried inside every report.
 function eidPack(items,src){
  return JSON.stringify({format:"enterobacterales-id-report",format_version:1,
-  software_version:APP_VERSION,reference_database:DB_VERSION,
+  software_version:APP_VERSION,build:APP_BUILD,reference_database:DB_VERSION,
   created:new Date().toISOString(),scope:SCOPE,source:src||null,
   samples:items.map(x=>({sample:String(x.code),readings:{...x.st}}))});
 }
@@ -1968,13 +1970,71 @@ function detRow(item){
   c.genusPct==null?"":fmt(c.genusPct),c.group.length>1?c.group.join("; "):"Separated",String(c.n)];
 }
 
+// ---------- recovering an older report from its printed text ----------
+// Reports made before the data record existed still print every reading, and the
+// text in a jsPDF file is uncompressed, so it can be read back. This is recovery,
+// not the exact record, and the page says so.
+const nrmL=s=>String(s).replace(/\u2082/g,"2").replace(/[\u2212\u2013\u2014]/g,"-")
+ .replace(/\s+/g," ").trim().toLowerCase();
+const LABKEY=(()=>{const m={};for(const k in LAB)m[nrmL(LAB[k])]=k;return m})();
+const RESMAP=(()=>{const m={};for(const k in O){m[k]={};for(const o of O[k])m[k][nrmL(o[1])]=o[0]}return m})();
+const PDFESC={n:"\n",r:"\r",t:"\t",b:"\b",f:"\f","(":"(",")":")","\\":"\\"};
+const pdfUnesc=s=>s.replace(/\\([nrtbf()\\]|[0-7]{1,3})/g,(_,c)=>
+ PDFESC[c]!==undefined?PDFESC[c]:String.fromCharCode(parseInt(c,8)));
+function pdfPageTokens(page){
+ const toks=[],bt=/BT([\s\S]*?)ET/g;let m;
+ while((m=bt.exec(page))){
+  const blk=m[1];let x=null,y=null;
+  const tm=/(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+Tm/.exec(blk);
+  const td=/(-?[\d.]+)\s+(-?[\d.]+)\s+T[dD]/.exec(blk);
+  if(tm){x=+tm[5];y=+tm[6]}else if(td){x=+td[1];y=+td[2]}
+  if(x==null)continue;
+  const sr=/\(((?:\\.|[^\\()])*)\)\s*Tj/g;let t;
+  while((t=sr.exec(blk)))toks.push({x,y,t:pdfUnesc(t[1])});
+ }
+ return toks;
+}
+function recoverFromPdfText(latin1){
+ const out=[],pr=/stream\r?\n([\s\S]*?)\r?\nendstream/g;let p;
+ while((p=pr.exec(latin1))){
+  const toks=pdfPageTokens(p[1]);
+  if(!toks.length)continue;
+  const head=toks.find(t=>t.t==="Reading"),val=toks.find(t=>t.t==="Result");
+  if(!head||!val||Math.abs(head.y-val.y)>1)continue;      // not a per-sample page
+  const sTok=toks.filter(t=>/^Sample\s+\S/.test(t.t)).sort((a,b)=>b.y-a.y)[0];
+  if(!sTok)continue;
+  const code=sTok.t.replace(/^Sample\s+/,"").trim();
+  const near=(a,b)=>Math.abs(a-b)<1.5;
+  const rows=new Map();                                   // y -> {lab:[],res:[]}
+  for(const t of toks){
+   if(t.y>=head.y-0.5)continue;
+   const key=Math.round(t.y*10)/10;
+   if(!rows.has(key))rows.set(key,{lab:[],res:[]});
+   if(near(t.x,head.x))rows.get(key).lab.push(t.t);
+   else if(near(t.x,val.x))rows.get(key).res.push(t.t);
+  }
+  const st={},seen=[];
+  for(const r of rows.values()){
+   if(!r.lab.length||!r.res.length)continue;
+   const k=LABKEY[nrmL(r.lab.join(" "))];
+   if(!k||k==="xblk")continue;
+   const v=(RESMAP[k]||{})[nrmL(r.res.join(" "))];
+   if(v!=null){st[k]=v;seen.push(k)}
+  }
+  if(seen.length)out.push({sample:code,readings:st});
+ }
+ return out;
+}
+
 // ---------- readers: find the embedded record in any report ----------
 const u8str=u8=>{let s="";for(let i=0;i<u8.length;i+=0x8000)s+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));return s};
 function fromTagged(text){
  const i=text.lastIndexOf(EID_MARK);if(i<0)return null;
  let j=i+EID_MARK.length,e=j;
- while(e<text.length&&/[A-Za-z0-9+/=]/.test(text[e]))e++;
- try{return JSON.parse(b64dec(text.slice(j,e)))}catch(err){return null}
+ while(e<text.length&&/[A-Za-z0-9+/=\s]/.test(text[e]))e++;
+ const b=text.slice(j,e).replace(/\s+/g,"");
+ if(!b)return null;
+ try{return JSON.parse(b64dec(b))}catch(err){return null}
 }
 async function readReport(f){
  const buf=new Uint8Array(await f.arrayBuffer());
@@ -1994,7 +2054,13 @@ async function readReport(f){
   let got=fromTagged(u8str(buf.length>TAIL?buf.subarray(buf.length-TAIL):buf));
   if(!got&&buf.length>TAIL)got=fromTagged(u8str(buf));
   if(got)return got;
-  throw new Error("This PDF carries no data record. PDFs downloaded before version "+APP_VERSION+" cannot be read back \u2014 download the report again from this version.");
+   const full=u8str(buf);
+  const rec=recoverFromPdfText(full);
+  if(rec.length)return{format:"enterobacterales-id-report",format_version:1,
+   software_version:APP_VERSION,reference_database:DB_VERSION,created:null,
+   scope:SCOPE,source:name,samples:rec,recovered:true};
+  throw new Error("No data record and no readable text in this PDF. This page is build "+APP_BUILD+
+   " \u2014 if the copy of the site you are using is older than the page that made the report, update the site and try again.");
  }
  if(buf[0]===0x50&&buf[1]===0x4b){ // PK -> zip (xlsx / docx)
   const zip=await JSZip.loadAsync(buf);
@@ -2147,7 +2213,7 @@ function rbRender(){
  const items=RB.pack.samples;
  el.innerHTML=`<div class="ck" style="margin-top:14px">
   <h3>${esc(RB.src)} \u2014 ${items.length} sample${items.length===1?"":"s"} read exactly</h3>
-  <p class="small">Read from the data record stored inside the file, not from its text, so the readings are the same values this page saved. Organisms considered: ${esc(SCOPES[RB.pack.scope]||RB.pack.scope||"")}. Created ${esc((RB.pack.created||"").slice(0,19).replace("T"," "))}.</p>
+  <p class="small">${RB.pack.recovered?"<b>Recovered from the printed text</b> of an older report, which carried no data record. Spot-check a few rows against the original before using it.":"Read from the data record stored inside the file, not from its text, so the readings are the same values this page saved."} Organisms considered: ${esc(SCOPES[RB.pack.scope]||RB.pack.scope||"")}. ${RB.pack.created?"Created "+esc(RB.pack.created.slice(0,19).replace("T"," "))+". ":""}Rebuilt by build ${esc(APP_BUILD)}.</p>
   <div class="scroll"><table><thead><tr>${REP_COLS.map(h=>`<th>${esc(h.replace(/_/g," "))}</th>`).join("")}</tr></thead>
   <tbody>${items.map(x=>`<tr>${repRow(x).map((c,i)=>`<td${i<3?"":''} data-l="${esc(REP_COLS[i].replace(/_/g," "))}">${i===2||i===1?"<i>"+esc(c)+"</i>":esc(c)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>
   <div class="presets" style="margin-top:14px">
